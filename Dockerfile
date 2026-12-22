@@ -29,5 +29,8 @@ COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/pytho
 # Copy the application code
 COPY . .
 
+# Expose the Render web service port
+EXPOSE 10000
+
 # Run the application
-CMD ["python", "-u", "main.py"]
+CMD ["python", "-u", "render_start.py"]
