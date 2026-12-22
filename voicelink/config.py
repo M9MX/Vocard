@@ -75,9 +75,20 @@ class Config:
             
         settings = settings or {}
         
-        self.token: str = settings.get("token") or os.getenv("TOKEN")
-        self.client_id: int = int(settings.get("client_id", 0)) or int(os.getenv("CLIENT_ID"))
-        self.genius_token: str = settings.get("genius_token") or os.getenv("GENIUS_TOKEN")
+        self.token: str = (
+            os.getenv("DISCORD_TOKEN")
+            or os.getenv("TOKEN")
+            or settings.get("token")
+        )
+        client_id = (
+            os.getenv("DISCORD_CLIENT_ID")
+            or os.getenv("CLIENT_ID")
+            or settings.get("client_id", 0)
+        )
+        self.client_id: int = int(client_id or 0)
+        self.genius_token: str = (
+            os.getenv("GENIUS_TOKEN") or settings.get("genius_token")
+        )
         self.turso_database_url: str = os.getenv("TURSO_DATABASE_URL") or settings.get("turso_database_url")
         self.turso_auth_token: str = os.getenv("TURSO_AUTH_TOKEN") or settings.get("turso_auth_token")
         

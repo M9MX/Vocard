@@ -37,6 +37,24 @@ Vocard stores guild settings and user data (playlists, playlist permissions, his
 
 On Render, add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as service environment variables. The existing Dockerfile and `render_start.py` startup command remain in use.
 
+### Render environment variables
+Set these variables in the Render service's **Environment** settings:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DISCORD_TOKEN` | Yes | Discord bot token |
+| `DISCORD_CLIENT_ID` | Yes | Discord application ID (integer) |
+| `GENIUS_TOKEN` | No | Genius API token; only needed for Genius lyrics |
+| `TURSO_DATABASE_URL` | Yes | Turso database URL |
+| `TURSO_AUTH_TOKEN` | Yes | Authentication token for that Turso database |
+| `LAVALINK_HOST` | Yes | Lavalink server hostname |
+| `LAVALINK_PORT` | Yes | Lavalink server port (integer) |
+| `LAVALINK_PASSWORD` | Yes | Lavalink server password |
+| `LAVALINK_SECURE` | No | Whether Lavalink uses TLS (`true` or `false`; defaults to `false`) |
+| `PORT` | No | Render web-service port; defaults to `10000` when unset |
+
+`render_start.py` loads these values before importing `main`, creates `settings.json` from `settings Example.json` if needed, and overlays the environment configuration while preserving all other settings. Lavalink values populate the existing `nodes.DEFAULT` configuration; the host and credentials are not hardcoded. Render's health check is available at `GET /health` on `0.0.0.0:$PORT`. Startup reports missing variable names without printing their values.
+
 To carry over existing data, use the database tools for a one-time export of the old collections:
 
 ```sh
