@@ -31,7 +31,7 @@ from typing import Optional, Dict, Type, Union, Any
 from ..config import Config
 from ..utils import format_ms, send_localized_message, dispatch_message
 from ..language import LangHandler
-from ..mongodb import MongoDBHandler
+from ..database import DatabaseHandler
     
 def key(interaction: discord.Interaction):
     return interaction.user
@@ -225,14 +225,17 @@ class AddFav(ControlButton):
             return await self.send(interaction, "player.errors.noTrackPlaying")
         if track.is_stream:
             return await self.send(interaction, "playlist.errors.streamNotAllowed")
-        user = await MongoDBHandler.get_user(interaction.user.id, d_type='playlist')
+        user = await DatabaseHandler.get_user(interaction.user.id, d_type='playlist')
         _, max_t, _ = Config().get_playlist_config()
         if len(user['200']['tracks']) >= max_t:
             return await self.send(interaction, "playlist.errors.trackLimited", max_t, ephemeral=True)
 
         if track.track_id in user['200']['tracks']:
             return await self.send(interaction, "playlist.errors.trackRepeated", ephemeral=True)
-        respond = await MongoDBHandler.update_user(interaction.user.id, {"$push": {'playlist.200.tracks': track.track_id}})
+        respond = await DatabaseHandler.update_user(
+            interaction.user.id,
+            append_fields={'playlist.200.tracks': track.track_id},
+        )
         if respond:
             await self.send(interaction, "playlist.actions.trackAdded", track.title, interaction.user.mention, user['200']['name'], ephemeral=True)
         else:

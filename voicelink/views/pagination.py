@@ -27,7 +27,7 @@ from typing import Dict, Optional
 
 from .utils import Pagination, BaseModal
 from ..language import LangHandler
-from ..mongodb import MongoDBHandler
+from ..database import DatabaseHandler
 
 class PaginationView(discord.ui.View):
     def __init__(self, pagination: Pagination, author: discord.Member, timeout: float = 300):
@@ -35,7 +35,7 @@ class PaginationView(discord.ui.View):
         
         self.pagination: Pagination = pagination
         self.author: discord.Member = author
-        self.lang: str = MongoDBHandler.get_cached_settings(author.guild.id).get("lang")
+        self.lang: str = DatabaseHandler.get_cached_settings(author.guild.id).get("lang")
         self.update_view()
     
     def update_view(self, extra_states: Optional[Dict[str, Dict[str, str]]] = None) -> None:

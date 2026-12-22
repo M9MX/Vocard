@@ -31,7 +31,7 @@ from typing import Dict, Optional, Union
 from timeit import default_timer as timer
 from discord.ext import commands
 
-from .mongodb import MongoDBHandler
+from .database import DatabaseHandler
 from .language import LangHandler
 
 # __all__ = [
@@ -338,7 +338,7 @@ async def dispatch_message(
     )
 
     # Check settings for delete_after duration
-    settings = await MongoDBHandler.get_settings(ctx.guild.id)
+    settings = await DatabaseHandler.get_settings(ctx.guild.id)
     send_kwargs = {
         "content": text,
         "embed": embed,

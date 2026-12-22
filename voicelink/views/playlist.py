@@ -32,7 +32,7 @@ from .utils import DynamicViewManager, Pagination, BaseModal
 from .pagination import PaginationView
 from ..config import Config
 from ..utils import format_ms, truncate_string, dispatch_message
-from ..mongodb import MongoDBHandler
+from ..database import DatabaseHandler
 from ..language import LangHandler
 from ..exceptions import VoicelinkException
 
@@ -218,7 +218,7 @@ class PlaylistViewManager(DynamicViewManager):
     def __init__(self, ctx: commands.Context, results: list[dict[str, Any]]):
         self.ctx: commands.Context[commands.Bot] = ctx
         self.results: list[dict[str, Any]] = results
-        self.lang: str = MongoDBHandler.get_cached_settings(ctx.guild.id).get("lang")
+        self.lang: str = DatabaseHandler.get_cached_settings(ctx.guild.id).get("lang")
         
         views = {"home": self}
         views.update({result["id"]: PlaylistView(self, result) for result in results})

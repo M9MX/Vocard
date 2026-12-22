@@ -27,7 +27,7 @@ import copy
 from discord.ext import commands
 
 from .utils import BaseModal
-from ..mongodb import MongoDBHandler
+from ..database import DatabaseHandler
 from ..placeholders import PlayerPlaceholder
 
 
@@ -337,9 +337,9 @@ class EmbedBuilderView(discord.ui.View):
 
     @discord.ui.button(label="Apply", style=discord.ButtonStyle.green, row=1)
     async def apply(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await MongoDBHandler.update_settings(
+        await DatabaseHandler.update_settings(
             interaction.guild_id,
-            {"$set": {"default_controller.embeds": self.data}},
+            set_fields={"default_controller.embeds": self.data},
         )
 
         await self.on_timeout()

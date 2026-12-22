@@ -31,7 +31,7 @@ import function as func
 
 from discord.ext import commands
 from logging.handlers import TimedRotatingFileHandler
-from voicelink import Config, LangHandler, MongoDBHandler, IPCClient, VoicelinkException
+from voicelink import Config, LangHandler, DatabaseHandler, IPCClient, VoicelinkException
 from voicelink.utils import dispatch_message
 
 class Translator(discord.app_commands.Translator):
@@ -83,7 +83,7 @@ class Vocard(commands.Bot):
             return await message.channel.send(f"My prefix is `{prefix}`")
 
         # Fetch guild settings and check if the mesage is in the music request channel
-        settings = await MongoDBHandler.get_settings(message.guild.id)
+        settings = await DatabaseHandler.get_settings(message.guild.id)
         if settings and (request_channel := settings.get("music_request_channel")):
             if message.channel.id == request_channel.get("text_channel_id"):
                 ctx = await self.get_context(message)    
@@ -106,8 +106,10 @@ class Vocard(commands.Bot):
         await self.process_commands(message)
 
     async def setup_hook(self) -> None:
-        # Connecting to MongoDB
-        await MongoDBHandler.init(bot_config.mongodb_url, bot_config.mongodb_name)
+        await DatabaseHandler.init(
+            bot_config.turso_database_url,
+            bot_config.turso_auth_token,
+        )
 
         # Set translator
         await self.tree.set_translator(Translator())
@@ -197,7 +199,7 @@ class CommandCheck(discord.app_commands.CommandTree):
         return True
 
 async def get_prefix(bot: commands.Bot, message: discord.Message) -> str:
-    settings = await MongoDBHandler.get_settings(message.guild.id)
+    settings = await DatabaseHandler.get_settings(message.guild.id)
     prefix = settings.get("prefix", bot_config.bot_prefix)
     return prefix if prefix is not None else ""
 

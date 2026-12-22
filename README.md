@@ -32,6 +32,24 @@ Vocard is a highly customizable Discord music bot, designed to deliver a user-fr
 ## Setup
 Please see the [Setup Page](https://docs.vocard.xyz/latest/bot/setup) in the docs to run this bot yourself!
 
+## Turso database
+Vocard stores guild settings and user data (playlists, playlist permissions, history, and inbox) in a remote Turso database. Create a Turso database and set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the environment. At startup, Vocard creates `guild_settings(guild_id INTEGER PRIMARY KEY, document TEXT NOT NULL)` and `users(user_id INTEGER PRIMARY KEY, document TEXT NOT NULL)`. Each `document` column contains the complete JSON record, retaining the existing nested data shape. For local configuration, the same values can be set in `settings.json` using the fields in `settings Example.json`; environment variables take precedence.
+
+On Render, add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as service environment variables. The existing Dockerfile and `render_start.py` startup command remain in use.
+
+To carry over existing data, use the database tools for a one-time export of the old collections:
+
+```sh
+mongoexport --uri "$LEGACY_MONGODB_URL" --db "$LEGACY_MONGODB_NAME" --collection Settings --out settings-export.json
+mongoexport --uri "$LEGACY_MONGODB_URL" --db "$LEGACY_MONGODB_NAME" --collection Users --out users-export.json
+python import_legacy_data.py --settings settings-export.json --users users-export.json
+```
+
+Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for the importer. The import tool accepts JSON or JSONL exports and handles Extended JSON integer wrappers; the old database credentials are only needed for this manual export and are not used by Vocard at runtime.
+
+### Dashboard compatibility
+The linked [Vocard Dashboard](https://github.com/ChocoMeow/Vocard-Dashboard) does not connect to MongoDB or use a database driver; it keeps websocket sessions and connected bot/user state in process memory. No dashboard database migration is needed. The bot-to-dashboard IPC/websocket protocol is unchanged.
+
 ## Need Help?
 Join the [Vocard Support Discord](https://discord.gg/wRCgB7vBQv) for help or questions.
 

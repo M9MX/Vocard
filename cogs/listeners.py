@@ -29,7 +29,7 @@ import function as func
 
 from discord.ext import commands
 
-from voicelink import MongoDBHandler, Config
+from voicelink import DatabaseHandler, Config
 from voicelink.utils import TempCtx
 
 class Listeners(commands.Cog):
@@ -74,7 +74,7 @@ class Listeners(commands.Cog):
                     continue
 
                 # Get the guild settings
-                settings = await MongoDBHandler.get_settings(channel.guild.id)
+                settings = await DatabaseHandler.get_settings(channel.guild.id)
 
                 # Connect to the channel and initialize the player.
                 player: voicelink.Player = await channel.connect(

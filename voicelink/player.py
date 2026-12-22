@@ -54,7 +54,7 @@ from .events import VoicelinkEvent, TrackEndEvent, TrackStartEvent, TrackExcepti
 from .exceptions import VoicelinkException, FilterInvalidArgument, TrackInvalidPosition, FilterTagAlreadyInUse, DuplicateTrack
 from .placeholders import PlayerPlaceholder
 from .queue import Queue, QUEUE_TYPES
-from .mongodb import MongoDBHandler
+from .database import DatabaseHandler
 from .language import LangHandler
 from .views import InteractiveController
 from .utils import format_ms, dispatch_message
@@ -73,7 +73,7 @@ async def connect_channel(ctx: Union[commands.Context, Interaction], channel: Vo
     if check.connect == False or check.speak == False:
         raise VoicelinkException(texts[1])
 
-    settings = await MongoDBHandler.get_settings(channel.guild.id)
+    settings = await DatabaseHandler.get_settings(channel.guild.id)
     player: Player = await channel.connect(
         cls=Player(
             ctx.bot if isinstance(ctx, commands.Context) else ctx.client,
@@ -436,9 +436,11 @@ class Player(VoiceProtocol):
                 return await self.do_next()
 
             if not track.requester.bot:
-                self._bot.loop.create_task(MongoDBHandler.update_user(track.requester.id, {
-                    "$push": {"history": {"$each": [track.track_id], "$slice": -25}}
-                }))
+                self._bot.loop.create_task(DatabaseHandler.update_user(
+                    track.requester.id,
+                    append_fields={"history": [track.track_id]},
+                    append_limits={"history": -25},
+                ))
 
         await self.invoke_controller()
         await self.update_voice_status()
@@ -507,10 +509,10 @@ class Player(VoiceProtocol):
     async def teardown(self):
         """Cleans up the player and associated resources."""
         try:
-            await MongoDBHandler.update_settings(self.guild.id, {"$set": {
+            await DatabaseHandler.update_settings(self.guild.id, set_fields={
                 "last_active": (timeNow := round(time.time())), 
                 "played_time": round(self.settings.get("played_time", 0) + ((timeNow - self.joinTime) / 60), 2)
-            }})
+            })
             
             if self.is_ipc_connected:
                 await self.send_ws({"op": "playerClose"})

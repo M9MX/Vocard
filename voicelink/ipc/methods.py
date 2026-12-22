@@ -6,7 +6,7 @@ from typing import List, Dict, Union, Optional, TYPE_CHECKING
 
 from discord import User, Member
 from discord.ext import commands
-from voicelink import Player, Track, Playlist, NodePool, LoopType, Filters, Config, MongoDBHandler, LangHandler, LYRICS_PLATFORMS
+from voicelink import Player, Track, Playlist, NodePool, LoopType, Filters, Config, DatabaseHandler, LangHandler, LYRICS_PLATFORMS
 from voicelink.utils import TempCtx
 
 if TYPE_CHECKING:
@@ -66,7 +66,7 @@ async def connect_channel(member: Member, bot: commands.Bot) -> Player:
 
     channel = member.voice.channel
     try:
-        settings = await MongoDBHandler.get_settings(channel.guild.id)
+        settings = await DatabaseHandler.get_settings(channel.guild.id)
         player: Player = await channel.connect(cls=Player(bot, channel, TempCtx(member, channel), settings))
         await player.send_ws({"op": "createPlayer", "memberIds": [str(member.id) for member in channel.members]})
         return player
@@ -90,7 +90,7 @@ async def initBot(bot: commands.Bot, data: Dict) -> Dict:
     
 async def initUser(bot: commands.Bot, data: Dict) -> Dict:
     user_id = int(data.get("userId"))
-    data = await MongoDBHandler.get_user(user_id)
+    data = await DatabaseHandler.get_user(user_id)
 
     for mail in data.get("inbox"):
         sender = bot.get_user(mail.get("sender"))
@@ -278,7 +278,7 @@ async def clearQueue(player: Player, member: Member, data: Dict) -> None:
 @require_permission(only_admin=True)
 async def updateVolume(player: Player, member: Member, data: Dict) -> None:
     volume = data.get("volume", 100)
-    await MongoDBHandler.update_settings(player.guild.id, {"$set": {"volume": volume}})
+    await DatabaseHandler.update_settings(player.guild.id, set_fields={"volume": volume})
     await player.set_volume(volume=volume, requester=member)
 
 async def updatePause(player: Player, member: Member, data: Dict) -> None:
@@ -362,13 +362,13 @@ def _assign_playlist_id(existed: list) -> str:
             return str(i)
         
 async def _getPlaylist(user_id: int, playlist_id: str) -> Dict:
-    playlists = await MongoDBHandler.get_user(user_id, d_type="playlist")
+    playlists = await DatabaseHandler.get_user(user_id, d_type="playlist")
     playlist = playlists.get(playlist_id)
     if not playlist:
         return
     
     if playlist["type"] == "share":
-        target_user = await MongoDBHandler.get_user(playlist["user"], d_type="playlist")
+        target_user = await DatabaseHandler.get_user(playlist["user"], d_type="playlist")
         target_playlist = target_user.get(playlist["referId"])
         if target_playlist and user_id in target_playlist.get("perms", {}).get("read", []):
             playlist["tracks"] = await _loadPlaylist(target_playlist)
@@ -407,7 +407,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
                 "userId": str(user_id)
             }
         
-        playlist = await MongoDBHandler.get_user(user_id, d_type="playlist")
+        playlist = await DatabaseHandler.get_user(user_id, d_type="playlist")
         if len(list(playlist.keys())) >= max_p:
             return {
                 "op": "updatePlaylist",
@@ -440,7 +440,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
 
         assigned_playlist_id = _assign_playlist_id(list(playlist.keys()))
         data = {'uri': playlist_url, 'perms': {'read': []}, 'name': name, 'type': 'link'} if playlist_url else {'tracks': [], 'perms': {'read': [], 'write': [], 'remove': []}, 'name': name, 'type': 'playlist'}
-        await MongoDBHandler.update_user(user_id, {"$set": {f"playlist.{assigned_playlist_id}": data}})
+        await DatabaseHandler.update_user(user_id, set_fields={f"playlist.{assigned_playlist_id}": data})
         return {
             "op": "updatePlaylist",
             "status": "created",
@@ -454,9 +454,9 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
         playlist = await _getPlaylist(user_id, playlist_id)
         if playlist:
             if playlist['type'] == 'share':
-                await MongoDBHandler.update_user(playlist['user'], {"$pull": {f"playlist.{playlist['referId']}.perms.read": user_id}})
+                await DatabaseHandler.update_user(playlist['user'], remove_values={f"playlist.{playlist['referId']}.perms.read": user_id})
 
-            await MongoDBHandler.update_user(user_id, {"$unset": {f"playlist.{playlist_id}": 1}})
+            await DatabaseHandler.update_user(user_id, unset_fields=[f"playlist.{playlist_id}"])
 
         return {
             "op": "updatePlaylist",
@@ -477,7 +477,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
                 "userId": str(user_id)
             }
         
-        playlist = await MongoDBHandler.get_user(user_id, d_type="playlist")
+        playlist = await DatabaseHandler.get_user(user_id, d_type="playlist")
         for data in playlist.values():
             if data['name'].lower() == name.lower():
                 return {
@@ -488,7 +488,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
                     "userId": str(user_id)
                 }
 
-        await MongoDBHandler.update_user(user_id, {"$set": {f'playlist.{playlist_id}.name': name}})
+        await DatabaseHandler.update_user(user_id, set_fields={f'playlist.{playlist_id}.name': name})
         return {
             "op": "updatePlaylist",
             "status": "renamed",
@@ -515,7 +515,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
         if decoded_track.is_stream:
             return error_msg("You are not allowed to add streaming videos to your playlist.", user_id=user_id)
         
-        await MongoDBHandler.update_user(user_id, {"$push": {f'playlist.{playlist_id}.tracks': track_id}})
+        await DatabaseHandler.update_user(user_id, append_fields={f'playlist.{playlist_id}.tracks': track_id})
         return {
             "op": "updatePlaylist",
             "status": "addTrack",
@@ -543,7 +543,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
         if playlist['tracks'][track_position] != track_id:
             return error_msg("Something wrong while removing the track from your playlist.", user_id=user_id, level='error')
         
-        await MongoDBHandler.update_user(user_id, {"$pull": {f'playlist.{playlist_id}.tracks': playlist['tracks'][track_position]}})
+        await DatabaseHandler.update_user(user_id, remove_values={f'playlist.{playlist_id}.tracks': playlist['tracks'][track_position]})
         
         decoded_track = Track.decode(playlist['tracks'][track_position])
         return {
@@ -557,7 +557,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
         }
 
     elif _type == "updateInbox":
-        user = await MongoDBHandler.get_user(user_id)
+        user = await DatabaseHandler.get_user(user_id)
         is_accept = data.get("accept", False)
 
         if is_accept and len(list(user.get("playlist").keys())) >= max_p:
@@ -574,7 +574,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
             
             del inbox[index]
             if is_accept:
-                share_playlists = await MongoDBHandler.get_user(mail["sender"], d_type="playlist")
+                share_playlists = await DatabaseHandler.get_user(mail["sender"], d_type="playlist")
                 if refer_id not in share_playlists:
                     return error_msg("The shared playlist couldn’t be found. It’s possible that the user has already deleted it.", user_id=user_id)
                 
@@ -585,15 +585,15 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
                     "name": playlist_name,
                     "type": "share"
                 })
-                await MongoDBHandler.update_user(mail['sender'], {"$push": {f"playlist.{mail['referId']}.perms.read": user_id}})
-                await MongoDBHandler.update_user(user_id, {"$set": {
+                await DatabaseHandler.update_user(mail['sender'], append_fields={f"playlist.{mail['referId']}.perms.read": user_id})
+                await DatabaseHandler.update_user(user_id, set_fields={
                     f'playlist.{assigned_playlist_id}': {
                         'user': mail['sender'], 'referId': mail['referId'],
                         'name': playlist_name,
                         'type': 'share'
                     },
                     "inbox": inbox
-                }})
+                })
 
                 payload.update({
                     "playlistId": assigned_playlist_id,
@@ -601,7 +601,7 @@ async def updatePlaylist(bot: commands.Bot, data: Dict) -> Dict:
                     "data": share_playlist,
                 })
 
-            await MongoDBHandler.update_user(user_id, {"$set": {"inbox": inbox}})
+            await DatabaseHandler.update_user(user_id, set_fields={"inbox": inbox})
             return payload
 
 async def getMutualGuilds(bot: commands.Bot, data: Dict) -> Dict:
@@ -634,7 +634,7 @@ async def getSettings(bot: commands.Bot, data: Dict) -> Dict:
     if not member.guild_permissions.manage_guild:
         return error_msg("You don't have permission to access the settings.", user_id=user_id, level='error')
     
-    settings = await MongoDBHandler.get_settings(guild_id)
+    settings = await DatabaseHandler.get_settings(guild_id)
     if "dj" in settings:
         role = guild.get_role(settings["dj"])
         if role:
@@ -700,7 +700,7 @@ async def updateSettings(bot: commands.Bot, data: Dict) -> None:
         if key not in SCOPES or not isinstance(value, SCOPES[key]):
             del data[key]
 
-    await MongoDBHandler.update_settings(guild.id, {"$set": data})
+    await DatabaseHandler.update_settings(guild.id, set_fields=data)
 
 METHODS: Dict[str, Union[SystemMethod, PlayerMethod]] = {
     "initBot": SystemMethod(initBot, credit=0),

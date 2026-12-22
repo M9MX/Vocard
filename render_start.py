@@ -3,6 +3,9 @@ import os
 import threading
 
 from aiohttp import web
+from dotenv import load_dotenv
+
+load_dotenv()
 
 PORT = int(os.environ.get("PORT", "10000"))
 server_ready = threading.Event()
@@ -31,6 +34,11 @@ def run_health_server():
 
 
 if __name__ == "__main__":
+    turso_database_url = os.getenv("TURSO_DATABASE_URL")
+    turso_auth_token = os.getenv("TURSO_AUTH_TOKEN")
+    if not turso_database_url or not turso_auth_token:
+        raise RuntimeError("TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be configured")
+
     health_thread = threading.Thread(
         target=run_health_server,
         daemon=True
@@ -44,5 +52,7 @@ if __name__ == "__main__":
 
     import main
 
+    main.bot_config.turso_database_url = turso_database_url
+    main.bot_config.turso_auth_token = turso_auth_token
     main.update.check_version(with_msg=True)
     main.bot.run(main.bot_config.token, root_logger=True)

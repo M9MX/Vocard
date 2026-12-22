@@ -28,7 +28,7 @@ import logging
 from typing import Optional, Union, List, Dict, Any
 
 from .config import Config
-from .mongodb import MongoDBHandler
+from .database import DatabaseHandler
 
 logger = logging.getLogger("vocard.language")
 
@@ -147,7 +147,7 @@ class LangHandler:
         Returns:
             str | list[str] | None: The requested string(s).
         """
-        settings = await MongoDBHandler.get_settings(guild_id)
+        settings = await DatabaseHandler.get_settings(guild_id)
         lang = settings.get("lang", LangHandler._default_lang)
         return cls._get_lang(lang, *keys)
 

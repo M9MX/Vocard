@@ -36,7 +36,7 @@ from .pool import *
 from .queue import *
 from .player import Player, connect_channel
 from .placeholders import PlayerPlaceholder, BotPlaceholder
-from .mongodb import MongoDBHandler
+from .database import DatabaseHandler
 from .language import LangHandler
 from .lyrics import LYRICS_PLATFORMS
 from .ipc import IPCClient

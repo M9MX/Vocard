@@ -35,7 +35,7 @@ from function import (
     logger
 )
 
-from voicelink import MongoDBHandler, Config
+from voicelink import DatabaseHandler, Config
 from voicelink.views import PlaylistViewManager, InboxView, HelpView
 from voicelink.utils import format_ms, dispatch_message, send_localized_message
 
@@ -62,7 +62,7 @@ async def check_playlist_perms(
     required_perm: Optional[str] = "read"
 ) -> Tuple[Optional[dict], Optional[str]]:
     """Check if user has the requested permissions for a specific playlist."""
-    user_data = await MongoDBHandler.get_user(author_id, d_type='playlist')
+    user_data = await DatabaseHandler.get_user(author_id, d_type='playlist')
     playlist = user_data.get(playlist_id)
     
     if not playlist:
@@ -89,7 +89,7 @@ async def check_playlist(
     if isinstance(ctx, discord.Interaction) and not ctx.interaction.response.is_done():
         await ctx.defer()
     
-    user_playlists = await MongoDBHandler.get_user(ctx.author.id, d_type='playlist')
+    user_playlists = await DatabaseHandler.get_user(ctx.author.id, d_type='playlist')
     
     if full:
         return user_playlists
@@ -119,7 +119,7 @@ async def check_playlist(
                 
                 if not shared_playlist:
                     if error == "not_found":
-                        await MongoDBHandler.update_user(ctx.author.id, {"$unset": {f"playlist.{playlist_id}": 1}})
+                        await DatabaseHandler.update_user(ctx.author.id, unset_fields=[f"playlist.{playlist_id}"])
                     return {
                         'playlist': None,
                         'position': index,
@@ -213,7 +213,7 @@ async def _process_playlist(ctx: commands.Context, playlist_data: dict, playlist
         
         if not shared_playlist:
             if error == "not_found":
-                await MongoDBHandler.update_user(ctx.author.id, {"$unset": {f"playlist.{playlist_id}": 1}})
+                await DatabaseHandler.update_user(ctx.author.id, unset_fields=[f"playlist.{playlist_id}"])
             return None
         
         if shared_playlist['type'] == 'link':
@@ -274,7 +274,7 @@ class Playlists(commands.Cog, name="playlist"):
         self.description = "This is the Vocard playlist system. You can save your favorites and use Vocard to play on any server."
 
     async def playlist_autocomplete(self, interaction: discord.Interaction, current: str) -> list:
-        playlists_raw: dict[str, dict] = await MongoDBHandler.get_user(interaction.user.id, d_type='playlist')
+        playlists_raw: dict[str, dict] = await DatabaseHandler.get_user(interaction.user.id, d_type='playlist')
         playlists = [value['name'] for value in playlists_raw.values()] if playlists_raw else []
         if current:
             return [app_commands.Choice(name=p, value=p) for p in playlists if current in p]
@@ -390,7 +390,7 @@ class Playlists(commands.Cog, name="playlist"):
                 return await send_localized_message(ctx, "playlist.errors.invalidUrl", ephemeral=True)
 
         data = {'uri': link, 'perms': {'read': []}, 'name': name, 'type': 'link'} if link else {'tracks': [], 'perms': {'read': [], 'write': [], 'remove': []}, 'name': name, 'type': 'playlist'}
-        await MongoDBHandler.update_user(ctx.author.id, {"$set": {f"playlist.{assign_playlist_id([data for data in user])}": data}})
+        await DatabaseHandler.update_user(ctx.author.id, set_fields={f"playlist.{assign_playlist_id([data for data in user])}": data})
         await send_localized_message(ctx, "playlist.actions.created", name)
 
     @playlist.command(name="delete", aliases=get_aliases("delete"))
@@ -406,9 +406,9 @@ class Playlists(commands.Cog, name="playlist"):
             return await send_localized_message(ctx, "playlist.errors.deleteDefault", ephemeral=True)
 
         if result['playlist']['type'] == 'share':
-            await MongoDBHandler.update_user(result['playlist']['user'], {"$pull": {f"playlist.{result['playlist']['referId']}.perms.read": ctx.author.id}})
+            await DatabaseHandler.update_user(result['playlist']['user'], remove_values={f"playlist.{result['playlist']['referId']}.perms.read": ctx.author.id})
 
-        await MongoDBHandler.update_user(ctx.author.id, {"$unset": {f"playlist.{result['id']}": 1}})
+        await DatabaseHandler.update_user(ctx.author.id, unset_fields=[f"playlist.{result['id']}"])
         return await send_localized_message(ctx, "playlist.actions.removed", result["playlist"]["name"])
 
     @playlist.command(name="share", aliases=get_aliases("share"))
@@ -433,7 +433,7 @@ class Playlists(commands.Cog, name="playlist"):
         if member.id in result['playlist']['perms']['read']:
             return await send_localized_message(ctx, 'playlist.sharing.alreadyShared', member, ephemeral=True)
 
-        receiver = await MongoDBHandler.get_user(member.id)
+        receiver = await DatabaseHandler.get_user(member.id)
         if not receiver:
             return await send_localized_message(ctx, 'playlist.sharing.noAccount', member)
         for mail in receiver['inbox']:
@@ -442,16 +442,16 @@ class Playlists(commands.Cog, name="playlist"):
         if len(receiver['inbox']) >= 10:
             return await send_localized_message(ctx, 'playlist.inbox.full', member, ephemeral=True)
 
-        await MongoDBHandler.update_user(
-            member.id, 
-            {"$push": {"inbox": {
+        await DatabaseHandler.update_user(
+            member.id,
+            append_fields={"inbox": {
                 'sender': ctx.author.id, 
                 'referId': result['id'],
                 'time': time.time(),
                 'title': f'Playlist invitation from {ctx.author}',
                 'description': f"You are invited to use this playlist.\nPlaylist Name: {result['playlist']['name']}\nPlaylist type: {result['playlist']['type']}",
                 'type': 'invite'
-            }}}
+            }}
         )
         return await send_localized_message(ctx, "playlist.sharing.invitationSent", member)
 
@@ -500,19 +500,19 @@ class Playlists(commands.Cog, name="playlist"):
             if permission != 'read' and member.id not in perm_type.get('read', []):
                 return await send_localized_message(ctx, f'You haven\'t shared your playlist to {member.mention}', member, ephemeral=True)
             
-            await MongoDBHandler.update_user(ctx.author.id, {"$push": {f"playlist.{result['id']}.perms.{permission}": member.id}})
+            await DatabaseHandler.update_user(ctx.author.id, append_fields={f"playlist.{result['id']}.perms.{permission}": member.id})
             return await send_localized_message(ctx, 'playlist.permissions.granted', member, permission, result['playlist']['name'])
         
         elif action == "revoke":
             if member.id not in perm_list:
                 return await send_localized_message(ctx, 'playlist.permissions.notGranted', member, permission, ephemeral=True)
             
-            await MongoDBHandler.update_user(ctx.author.id, {"$pull": {f"playlist.{result['id']}.perms.{permission}": member.id}})
+            await DatabaseHandler.update_user(ctx.author.id, remove_values={f"playlist.{result['id']}.perms.{permission}": member.id})
             
             # If revoking read, also revoke write and remove
             if permission == 'read':
-                await MongoDBHandler.update_user(ctx.author.id, {"$pull": {f"playlist.{result['id']}.perms.write": member.id}})
-                await MongoDBHandler.update_user(ctx.author.id, {"$pull": {f"playlist.{result['id']}.perms.remove": member.id}})
+                await DatabaseHandler.update_user(ctx.author.id, remove_values={f"playlist.{result['id']}.perms.write": member.id})
+                await DatabaseHandler.update_user(ctx.author.id, remove_values={f"playlist.{result['id']}.perms.remove": member.id})
             
             return await send_localized_message(ctx, 'playlist.permissions.revoked', member, permission, result['playlist']['name'])
         
@@ -543,14 +543,14 @@ class Playlists(commands.Cog, name="playlist"):
         if not found:
             return await send_localized_message(ctx, 'playlist.errors.notFound', name, ephemeral=True)
 
-        await MongoDBHandler.update_user(ctx.author.id, {"$set": {f'playlist.{id}.name': newname}})
+        await DatabaseHandler.update_user(ctx.author.id, set_fields={f'playlist.{id}.name': newname})
         await send_localized_message(ctx, 'playlist.actions.renamed', name, newname)
 
     @playlist.command(name="inbox", aliases=get_aliases("inbox"))
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def inbox(self, ctx: commands.Context) -> None:
         "Show your playlist invitation."
-        user = await MongoDBHandler.get_user(ctx.author.id)
+        user = await DatabaseHandler.get_user(ctx.author.id)
         max_p, _, _ = Config().get_playlist_config()
 
         if not user['inbox']:
@@ -567,7 +567,7 @@ class Playlists(commands.Cog, name="playlist"):
         update_data, dId = {}, {dId for dId in user["playlist"]}
         for data in view.new_playlist[:(max_p - len(user['playlist']))]:
             addId = assign_playlist_id(dId)
-            await MongoDBHandler.update_user(data['sender'], {"$push": {f"playlist.{data['referId']}.perms.read": ctx.author.id}})
+            await DatabaseHandler.update_user(data['sender'], append_fields={f"playlist.{data['referId']}.perms.read": ctx.author.id})
             update_data[f'playlist.{addId}'] = {
                 'user': data['sender'], 'referId': data['referId'],
                 'name': f"Share{time.strftime('%M%S', time.gmtime(int(data['time'])))}",
@@ -577,7 +577,7 @@ class Playlists(commands.Cog, name="playlist"):
             dId.add(addId)
 
         if update_data:
-            await MongoDBHandler.update_user(ctx.author.id, {"$set": update_data})
+            await DatabaseHandler.update_user(ctx.author.id, set_fields=update_data)
 
     @playlist.command(name="add", aliases=get_aliases("add"))
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
@@ -612,7 +612,7 @@ class Playlists(commands.Cog, name="playlist"):
 
         owner_id = result.get('owner_id', ctx.author.id)
         owner_playlist_id = result.get('owner_playlist_id', result['id'])
-        await MongoDBHandler.update_user(owner_id, {"$push": {f'playlist.{owner_playlist_id}.tracks': results[0].track_id}})
+        await DatabaseHandler.update_user(owner_id, append_fields={f'playlist.{owner_playlist_id}.tracks': results[0].track_id})
         owner_display = resolve_owner_display(ctx, owner_id)
         await send_localized_message(ctx, 'playlist.actions.trackAdded', results[0].title, owner_display, result['playlist']['name'])
 
@@ -637,7 +637,7 @@ class Playlists(commands.Cog, name="playlist"):
 
         owner_id = result.get('owner_id', ctx.author.id)
         owner_playlist_id = result.get('owner_playlist_id', result['id'])
-        await MongoDBHandler.update_user(owner_id, {"$pull": {f'playlist.{owner_playlist_id}.tracks': result['playlist']['tracks'][position - 1]}})
+        await DatabaseHandler.update_user(owner_id, remove_values={f'playlist.{owner_playlist_id}.tracks': result['playlist']['tracks'][position - 1]})
         
         track = voicelink.Track.decode(result['playlist']['tracks'][position - 1])
         owner_display = resolve_owner_display(ctx, owner_id)
@@ -659,7 +659,7 @@ class Playlists(commands.Cog, name="playlist"):
 
         owner_id = result.get('owner_id', ctx.author.id)
         owner_playlist_id = result.get('owner_playlist_id', result['id'])
-        await MongoDBHandler.update_user(owner_id, {"$set": {f'playlist.{owner_playlist_id}.tracks': []}})
+        await DatabaseHandler.update_user(owner_id, set_fields={f'playlist.{owner_playlist_id}.tracks': []})
         await send_localized_message(ctx, 'playlist.actions.cleared', name)
 
     @playlist.command(name="export", aliases=get_aliases("export"))
@@ -730,7 +730,7 @@ class Playlists(commands.Cog, name="playlist"):
             track_ids = track_ids.decode().split(",")
 
             data = {'tracks': track_ids, 'perms': {'read': [], 'write': [], 'remove': []}, 'name': name, 'type': 'playlist'}
-            await MongoDBHandler.update_user(ctx.author.id, {"$set": {f"playlist.{assign_playlist_id([data for data in user])}": data}})
+            await DatabaseHandler.update_user(ctx.author.id, set_fields={f"playlist.{assign_playlist_id([data for data in user])}": data})
             await send_localized_message(ctx, 'playlist.actions.create', name)
 
         except Exception as e:

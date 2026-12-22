@@ -33,7 +33,7 @@ from function import (
     cooldown_check
 )
 
-from voicelink import MongoDBHandler, LangHandler
+from voicelink import DatabaseHandler, LangHandler
 from voicelink.views import DebugView, HelpView, EmbedBuilderView
 from voicelink.placeholders import PlayerPlaceholder
 from voicelink.utils import format_ms, format_bytes, dispatch_message, send_localized_message
@@ -81,7 +81,7 @@ class Settings(commands.Cog, name="settings"):
         if not self.bot.intents.message_content:
             return await send_localized_message(ctx, "common.error.missingIntents", "MESSAGE_CONTENT", ephemeral=True)
         
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {"prefix": prefix}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={"prefix": prefix})
         await send_localized_message(ctx, "settings.actions.prefixSet", prefix, prefix)
 
     @settings.command(name="language", aliases=get_aliases("language"))
@@ -93,7 +93,7 @@ class Settings(commands.Cog, name="settings"):
         if language not in voicelink.LangHandler.get_all_languages():
             return await send_localized_message(ctx, "settings.actions.languageNotFound")
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'lang': language}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'lang': language})
         await send_localized_message(ctx, 'settings.actions.languageChanged', language)
 
     @language.autocomplete('language')
@@ -107,7 +107,10 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def dj(self, ctx: commands.Context, role: discord.Role = None):
         "Set a DJ role or remove DJ role."
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'dj': role.id}} if role else {"$unset": {'dj': None}})
+        if role:
+            await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'dj': role.id})
+        else:
+            await DatabaseHandler.update_settings(ctx.guild.id, unset_fields=['dj'])
         await send_localized_message(ctx, 'settings.actions.djSet', f"<@&{role.id}>" if role else "None")
 
     @settings.command(name="queue", aliases=get_aliases("queue"))
@@ -120,7 +123,7 @@ class Settings(commands.Cog, name="settings"):
     async def queue(self, ctx: commands.Context, mode: str):
         "Change to another type of queue mode."
         mode = mode if mode.lower() in voicelink.queue.QUEUE_TYPES else next(iter(voicelink.queue.QUEUE_TYPES))
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {"queue_type": mode}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={"queue_type": mode})
         await send_localized_message(ctx, "settings.actions.queueModeSet", mode.capitalize())
 
     @settings.command(name="247", aliases=get_aliases("247"))
@@ -128,9 +131,9 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def playforever(self, ctx: commands.Context):
         "Toggles 24/7 mode, which disables automatic inactivity-based disconnects."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = settings.get('24/7', False)
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'24/7': not toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'24/7': not toggle})
         await send_localized_message(ctx, 'settings.actions.mode247', await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if not toggle else "common.status.disabled"))
 
     @settings.command(name="bypassvote", aliases=get_aliases("bypassvote"))
@@ -138,9 +141,9 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def bypassvote(self, ctx: commands.Context):
         "Toggles voting system."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = settings.get('disabled_vote', True)
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'disabled_vote': not toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'disabled_vote': not toggle})
         await send_localized_message(ctx, 'settings.actions.bypassVote', await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if not toggle else "common.status.disabled"))
 
     @settings.command(name="view", aliases=get_aliases("view"))
@@ -148,7 +151,7 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def view(self, ctx: commands.Context):
         "Show all the bot settings in your server."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
 
         texts = await LangHandler.get_lang(ctx.guild.id, "settings.menu", "settings.basic.title", "settings.basic.value", "settings.queue.title", "settings.queue.value", "settings.voice.title", "settings.permissions.title", "settings.permissions.value")
         embed = discord.Embed(color=voicelink.Config().embed_color)
@@ -198,7 +201,7 @@ class Settings(commands.Cog, name="settings"):
         if player:
             await player.set_volume(value, ctx.author)
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'volume': value}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'volume': value})
         await send_localized_message(ctx, 'settings.actions.volumeSet', value)
 
     @settings.command(name="togglecontroller", aliases=get_aliases("togglecontroller"))
@@ -206,7 +209,7 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def togglecontroller(self, ctx: commands.Context):
         "Toggles the music controller."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = not settings.get('controller', True)
 
         player: voicelink.Player = ctx.guild.voice_client
@@ -216,7 +219,7 @@ class Settings(commands.Cog, name="settings"):
             except:
                 discord.ui.View.from_message(player.controller).stop()
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'controller': toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'controller': toggle})
         await send_localized_message(ctx, 'settings.actions.controllerToggled', await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if toggle else "common.status.disabled"))
 
     @settings.command(name="duplicatetrack", aliases=get_aliases("duplicatetrack"))
@@ -224,13 +227,13 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def duplicatetrack(self, ctx: commands.Context):
         "Toggle Vocard to prevent duplicate songs from queuing."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = not settings.get('duplicate_track', False)
         player: voicelink.Player = ctx.guild.voice_client
         if player:
             player.queue._allow_duplicate = toggle
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'duplicate_track': toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'duplicate_track': toggle})
         return await send_localized_message(ctx, "settings.actions.duplicateTrackToggled", await LangHandler.get_lang(ctx.guild.id, "common.status.disabled" if toggle else "common.status.enabled"))
     
     @settings.command(name="customcontroller", aliases=get_aliases("customcontroller"))
@@ -238,7 +241,7 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def customcontroller(self, ctx: commands.Context):
         "Customizes music controller embeds."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         controller_settings = settings.get("default_controller", voicelink.Config().controller)
 
         placeholder = PlayerPlaceholder(ctx.bot)
@@ -250,10 +253,10 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def controllermsg(self, ctx: commands.Context):
         "Toggles to send a message when clicking the button in the music controller."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = not settings.get('controller_msg', True)
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'controller_msg': toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'controller_msg': toggle})
         await send_localized_message(ctx, 'settings.actions.controllerMsgToggled', await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if toggle else "common.status.disabled"))
     
     @settings.command(name="silentmsg", aliases=get_aliases("silentmsg"))
@@ -261,10 +264,10 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def silentmsg(self, ctx: commands.Context):
         "Toggle silent messaging to send discreet messages without alerting recipients."
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         toggle = not settings.get('silent_msg', False)
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'silent_msg': toggle}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'silent_msg': toggle})
         await send_localized_message(ctx, 'settings.actions.silentMsgToggled', await LangHandler.get_lang(ctx.guild.id, "common.status.enabled" if toggle else "common.status.disabled"))
 
     @settings.command(name="stageannounce", aliases=get_aliases("stageannounce"))
@@ -272,7 +275,7 @@ class Settings(commands.Cog, name="settings"):
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
     async def stageannounce(self, ctx: commands.Context, template: str = None):
         "Customize the channel topic template"
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'stage_announce_template': template}})
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'stage_announce_template': template})
         await send_localized_message(ctx, "voice.stageChannel.setAnnounceTemplate")
 
     @settings.command(name="setupchannel", aliases=get_aliases("setupchannel"))
@@ -302,14 +305,14 @@ class Settings(commands.Cog, name="settings"):
         if not channel_perms.text() and not channel_perms.manage_messages:
             return await send_localized_message(ctx, "permissions.noCreatePermission")
         
-        settings = await MongoDBHandler.get_settings(ctx.guild.id)
+        settings = await DatabaseHandler.get_settings(ctx.guild.id)
         controller = settings.get("default_controller", voicelink.Config().controller).get("embeds", {}).get("inactive", {})        
         message = await channel.send(embed=PlayerPlaceholder.build_embed(controller, PlayerPlaceholder(self.bot)))
 
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$set": {'music_request_channel': {
+        await DatabaseHandler.update_settings(ctx.guild.id, set_fields={'music_request_channel': {
             "text_channel_id": channel.id,
             "controller_msg_id": message.id,
-        }}})
+        }})
         await send_localized_message(ctx, "songRequest.channelCreated", channel.mention)
 
     @settings.command(name="reset", aliases=get_aliases("reset"))
@@ -326,7 +329,7 @@ class Settings(commands.Cog, name="settings"):
         if not setting_key:
             return await send_localized_message(ctx, "settings.actions.resetNotFound", ", ".join(_RESET_LABELS.keys()))
         
-        await MongoDBHandler.update_settings(ctx.guild.id, {"$unset": {setting_key: ""}})
+        await DatabaseHandler.update_settings(ctx.guild.id, unset_fields=[setting_key])
         player: voicelink.Player = ctx.guild.voice_client
         if setting_key == "volume" and player:
             await player.set_volume(100, ctx.author)

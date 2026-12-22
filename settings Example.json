@@ -2,8 +2,8 @@
     "token": "YOUR_BOT_TOKEN",
     "client_id": "YOUR_BOT_CLIENT_ID",
     "genius_token": "YOUR_GENIUS_TOKEN",
-    "mongodb_url": "YOUR_MONGODB_URL",
-    "mongodb_name": "YOUR_MONGODB_DB_NAME",
+    "turso_database_url": "YOUR_TURSO_DATABASE_URL",
+    "turso_auth_token": "YOUR_TURSO_AUTH_TOKEN",
     "nodes": {
         "DEFAULT": {
             "host": "lavalink",
